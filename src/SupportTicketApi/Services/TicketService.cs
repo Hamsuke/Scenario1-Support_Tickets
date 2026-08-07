@@ -35,7 +35,7 @@ public class TicketService : ITicketService
                 t.Priority == TicketPriority.Urgent ? 3 :
                 t.Priority == TicketPriority.High   ? 2 :
                 t.Priority == TicketPriority.Normal ? 1 : 0)
-            .ThenByDescending(t => t.CreatedUtc)
+            .ThenBy(t => t.CreatedUtc)
             .Skip((request.Page - 1) * request.PageSize)
             .Take(request.PageSize)
             .Select(t => new TicketSummaryResponse(
