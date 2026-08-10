@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SupportTicketApi.Data;
 using SupportTicketApi.Dtos;
@@ -29,7 +31,10 @@ public class TicketService : ITicketService
         var totalCount = await query.CountAsync(cancellationToken);
 
         var items = await query
-            .OrderByDescending(t => t.Priority)
+            .OrderByDescending(t =>
+                t.Priority == TicketPriority.Urgent ? 3 :
+                t.Priority == TicketPriority.High   ? 2 :
+                t.Priority == TicketPriority.Normal ? 1 : 0)
             .ThenByDescending(t => t.CreatedUtc)
             .Skip((request.Page - 1) * request.PageSize)
             .Take(request.PageSize)
@@ -48,6 +53,61 @@ public class TicketService : ITicketService
         return new PagedResult<TicketSummaryResponse>(items, request.Page, request.PageSize, totalCount);
     }
 
+    public async Task<List<int>> GetQueuePendingAsync(CancellationToken cancellationToken)
+    {
+        var query = _db.Tickets
+            .AsNoTracking()
+            .Where(t => t.Status == TicketStatus.New || t.Status == TicketStatus.Assigned);
+
+        var tickets = await query
+            .OrderByDescending(t =>
+                t.Priority == TicketPriority.Urgent ? 3 :
+                t.Priority == TicketPriority.High   ? 2 :
+                t.Priority == TicketPriority.Normal ? 1 : 0)
+            .ThenByDescending(t => t.CreatedUtc)
+            .Select(t => t.Id)
+            .ToListAsync(cancellationToken);
+
+        return tickets;
+    }
+
+    public async Task<int> AssignTicketAsync(int idAgent, int idTicket, CancellationToken cancellationToken)
+    {
+        Ticket? ticket = await _db.Tickets.FirstOrDefaultAsync(t => t.Id == idTicket, cancellationToken);
+
+        if (ticket is null)
+        {
+            return StatusCodes.Status404NotFound;
+        }
+
+        if (ticket.Status is TicketStatus.Closed or TicketStatus.Resolved )
+        {
+            return StatusCodes.Status409Conflict;
+        }
+
+        Agent? agent = await _db.Agents.FirstOrDefaultAsync(a => a.Id == idAgent, cancellationToken);
+
+        if (agent is null)
+        {
+            return StatusCodes.Status404NotFound;
+        }
+
+        if (!agent.IsActive)
+        {
+            return StatusCodes.Status409Conflict;
+        }
+
+        ticket.AssignedAgent = agent;
+        ticket.Status = TicketStatus.Assigned;
+        ticket.AssignedAgentId = idAgent;
+
+        _db.Tickets.Update(ticket);
+
+        _db.SaveChanges();
+
+        return StatusCodes.Status200OK;
+    }
+
     public async Task<TicketDetailResponse> GetByIdAsync(int id, CancellationToken cancellationToken)
     {
         var ticket = await _db.Tickets
@@ -61,6 +121,81 @@ public class TicketService : ITicketService
         }
 
         return Map(ticket);
+    }
+
+    public async Task<List<TicketCommentThread>> TicketMessageThread(int ticketId, bool internalCom,  CancellationToken cancellationToken)
+    {
+        var valid = await _db.Tickets.FirstOrDefaultAsync(t => t.Id == ticketId, cancellationToken);
+
+        if (valid is null)
+        {
+            return new List<TicketCommentThread>
+            {
+                new(
+                    -1,
+                    -1,
+                    string.Empty,
+                    string.Empty,
+                    false,
+                    DateTime.UtcNow)
+            };
+        }
+
+        if (internalCom)
+        {
+            var tickets =  _db.Comments.AsNoTracking().Where(t => t.TicketId == ticketId);
+            return await tickets
+                .OrderBy(t => t.CreatedUtc)
+                .Select(t => new TicketCommentThread(
+                    t.Id,
+                    t.TicketId,
+                    t.AuthorName,
+                    t.Body,
+                    t.IsInternal,
+                    t.CreatedUtc
+                ))
+                .ToListAsync(cancellationToken);
+        }
+        else
+        {
+            var tickets =  _db.Comments.AsNoTracking().Where(t => t.TicketId == ticketId && t.IsInternal == false);
+            return await tickets
+                .OrderBy(t => t.CreatedUtc)
+                .Select(t => new TicketCommentThread(
+                    t.Id,
+                    t.TicketId,
+                    t.AuthorName,
+                    t.Body,
+                    t.IsInternal,
+                    t.CreatedUtc
+                ))
+                .ToListAsync(cancellationToken);
+        }
+
+
+    }
+
+    public async Task<int> NewTicketToThread(int ticketId, NewCommentThread ticketInfo,
+        CancellationToken cancellationToken)
+    {
+        var found = await _db.Comments.FirstOrDefaultAsync(t => t.TicketId == ticketId);
+        if (found is null)
+        {
+            return  StatusCodes.Status404NotFound;
+        }
+
+        var nComment = new Comment
+        {
+            TicketId = ticketId,
+            AuthorName = ticketInfo.AuthorName,
+            Body = ticketInfo.Body,
+            IsInternal = ticketInfo.IsInternal,
+            CreatedUtc = DateTime.UtcNow
+        };
+
+        await _db.Comments.AddAsync(nComment, cancellationToken);
+
+        return StatusCodes.Status201Created;
     }
 
     public async Task<TicketDetailResponse> CreateAsync(

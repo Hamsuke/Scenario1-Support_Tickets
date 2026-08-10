@@ -12,3 +12,7 @@ public record AgentWorkloadResponse(
     int AgentId,
     string Name,
     int OpenTicketCount);
+
+public record AgentToGetATicket(
+    int AgentId,
+    bool IsActive);

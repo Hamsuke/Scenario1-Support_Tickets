@@ -11,6 +11,11 @@ builder.Services.AddDbContext<AppDbContext>(options =>
                       ?? "Data Source=support-tickets.db"));
 
 // --- application services (registered as features are added) ---
+
+//Servicio de control de errores
+builder.Services.AddProblemDetails();
+builder.Services.AddControllers();
+
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<IAgentService, AgentService>();
 builder.Services.AddScoped<ITicketService, TicketService>();
@@ -25,7 +30,6 @@ builder.Services.AddSwaggerGen();
 builder.Services.AddProblemDetails();
 
 var app = builder.Build();
-
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 
 if (app.Environment.IsDevelopment())
@@ -33,6 +37,9 @@ if (app.Environment.IsDevelopment())
     app.UseSwagger();
     app.UseSwaggerUI();
 }
+
+app.UseStatusCodePages();
+app.UseAuthorization();
 
 app.MapControllers();
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));

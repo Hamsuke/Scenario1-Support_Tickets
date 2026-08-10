@@ -12,6 +12,21 @@ public record TicketSummaryResponse(
     int? AssignedAgentId,
     DateTime CreatedUtc);
 
+public record TicketCommentThread(
+    int Id,
+    int TicketId,
+    string AuthorName,
+    string Body,
+    bool IsInternal,
+    DateTime CreatedUtc
+    );
+
+public record NewCommentThread(
+    string AuthorName,
+    string Body,
+    bool IsInternal
+    );
+
 public record TicketDetailResponse(
     int Id,
     string Reference,
